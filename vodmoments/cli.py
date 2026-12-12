@@ -29,7 +29,7 @@ from .audio import AudioError, find_audio_moments
 from .cut import CutError, cut_clips
 from .merge import merge_moments
 from .parse import ParseError, parse_transcript
-from .score import Moment, find_transcript_moments
+from .score import MIN_SCORE, Moment, find_transcript_moments
 
 
 def _fmt_time(seconds: float) -> str:
@@ -133,6 +133,11 @@ def build_parser() -> argparse.ArgumentParser:
                       help="how many moments to list (default 10)")
     find.add_argument("--min-gap", type=float, default=60.0,
                       help="minimum seconds between two moments (default 60)")
+    find.add_argument("--min-score", type=int, default=MIN_SCORE,
+                      help="only list moments scoring at least this "
+                           f"(0-100, default {MIN_SCORE}; lower it if a "
+                           "quiet stream finds nothing, raise it for "
+                           "only the strongest moments)")
     find.add_argument("--format", choices=["text", "json", "csv"], default="text",
                       help="output format (default text)")
     find.add_argument("--out", metavar="FILE", default=None,
@@ -153,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.min_gap < 0:
         print("error: --min-gap cannot be negative", file=sys.stderr)
+        return 2
+    if not 0 <= args.min_score <= 100:
+        print("error: --min-score must be between 0 and 100", file=sys.stderr)
         return 2
     if args.transcript is None and args.audio is None:
         print("error: give it a transcript file, or --audio with a video/audio "
@@ -178,28 +186,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
 
+    # hide_spoilers and min_score filter before the --top cut, so a
+    # hidden or weak moment lets the next one into the list instead of
+    # just shortening it.
     moments = find_transcript_moments(
-        segments, top=args.top, min_gap=args.min_gap
+        segments, top=args.top, min_gap=args.min_gap,
+        min_score=args.min_score, hide_spoilers=args.hide_spoilers,
     )
     if args.audio:
         try:
             audio_moments, audio_duration = find_audio_moments(
-                args.audio, top=args.top, min_gap=args.min_gap
+                args.audio, top=args.top, min_gap=args.min_gap,
+                min_score=args.min_score,
             )
         except AudioError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 3
         moments = merge_moments(moments, audio_moments, top=args.top)
 
-    if args.hide_spoilers:
-        moments = [m for m in moments if not m.spoiler_hint]
-
     if skipped:
         print(f"note: skipped {skipped} line(s) I could not read in the transcript",
               file=sys.stderr)
     if not moments:
         print("No moments found — this stretch of the stream was quiet. "
-              "Try a longer transcript, or a lower --top.", file=sys.stderr)
+              "Try a longer transcript, or a lower --min-score.",
+              file=sys.stderr)
         return 1
 
     source = args.transcript or args.audio
