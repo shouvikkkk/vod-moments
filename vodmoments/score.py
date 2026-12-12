@@ -6,11 +6,13 @@ the streamer (and the game) suddenly get loud — laughing, shouting,
 transcript in 10-second steps, count the signals inside each window, and
 rank the windows.  No model, no network, no account.
 
-Signals are deliberately plain words, in English and in the Roman-script
-Hinglish Indian creators actually speak on stream ("arre", "bhai", "pagal").
-Auto-captions mis-hear words, so every signal is a small family of words
-rather than one exact phrase, and a single word never decides a window on
-its own — the score needs a cluster.
+Signals are deliberately plain words, in English, in the Roman-script
+Hinglish Indian creators actually speak on stream ("arre", "bhai", "pagal"),
+and in Devanagari Hindi — YouTube's Hindi auto-captions come out in
+Devanagari script, and a scorer that only reads Roman letters scores a
+whole Hindi stream at zero.  Auto-captions mis-hear words, so every signal
+is a small family of words rather than one exact phrase, and a single word
+never decides a window on its own — the score needs a cluster.
 """
 
 from __future__ import annotations
@@ -30,6 +32,9 @@ DEFAULT_MIN_GAP = 60.0  # seconds between two moments in the ranked list
 LAUGH_WORDS = {
     "haha", "hahaha", "hahahaha", "hehe", "lol", "lmao", "lmfao", "rofl",
     "hah", "hihihi", "lolol",
+    # Devanagari laughter.  Bare "हा" is left out (it also means "yes");
+    # the doubled forms are unmistakably laughing.
+    "हाहा", "हाहाहा", "हाहाहाहा", "हीही", "हेहे", "हा हा",
 }
 # Shock / disbelief / "clip this" — the words people say right after the
 # thing that makes the clip.
@@ -39,6 +44,10 @@ SHOCK_PHRASES = {
     "what just happened", "bro what", "oh no", "oh no no", "run run run",
     "he's dead", "she's dead", "i'm dead", "we're dead", "that was insane",
     "insane", "crazy", "unbelievable", "nooooo", "whyyyy",
+    # Devanagari shock: "oh father", "oh god", "no no no", "run run",
+    # "I'm dead", "what just happened", GTA's own WASTED/BUSTED.
+    "बाप रे", "हे भगवान", "नहीं नहीं नहीं", "भागो भागो", "मर गया",
+    "मर गए", "ये क्या हुआ", "वेस्टेड", "बस्टेड", "रुक रुक रुक",
 }
 # Things happening in the game that make a clip: chases, crashes, the law.
 GTA_WORDS = {
@@ -46,11 +55,19 @@ GTA_WORDS = {
     "explosion", "exploded", "heist", "robbery", "mission failed",
     "ragdoll", "helicopter", "roadblock", "shootout", "gunfight",
     "car chase", "high speed", "near miss", "flipped", "blown up",
+    # Devanagari game events: police, chase, hit/crash, wanted, blast,
+    # helicopter, bullets/firing, loot/robbery, mission failed, flipped.
+    "पुलिस", "पीछा", "ठोक", "ठोका", "टक्कर", "क्रैश", "वांटेड",
+    "धमाका", "हेलीकॉप्टर", "गोली", "फायरिंग", "लूट", "डकैती",
+    "मिशन फेल", "पलट गई",
 }
 # Hinglish exclamations Indian creators actually use on stream.
 HINGLISH_WORDS = {
     "arre", "arey", "oye", "bhai", "yaar", "pagal", "kya", "abe", "uff",
     "bhaiya", "arre yaar", "kya hua", "oh bhai", "bhai sahab",
+    # The same exclamations in Devanagari, as Hindi captions spell them.
+    "अरे", "ओए", "भाई", "यार", "पागल", "क्या", "अबे", "उफ",
+    "भैया", "अरे यार", "क्या हुआ", "अरे भाई", "भाई साहब",
 }
 # Words that hint a window contains a story beat, not just a funny moment.
 # These only *flag* the moment ("possible story moment — check before
@@ -59,11 +76,17 @@ SPOILER_WORDS = {
     "ending", "dies", "died", "death", "betrayal", "betrayed", "twist",
     "final mission", "last mission", "sacrifice", "kills him", "kills her",
     "the ending", "story ends", "plot twist",
+    # Devanagari story beats: ending, betrayal, twist, last mission,
+    # sacrifice, kills, story ends.
+    "अंत", "धोखा", "ट्विस्ट", "आखिरी मिशन", "अंतिम मिशन",
+    "बलिदान", "मार देता", "कहानी खत्म",
 }
 
 _ELONGATED_RE = re.compile(r"([a-z])\1{2,}", re.IGNORECASE)
-_WORD_RE = re.compile(r"[a-zA-Z]+")
 _CAPS_RE = re.compile(r"\b[A-Z]{2,}\b")
+# Punctuation trimmed from token edges ("hahaha!!!" -> "hahaha",
+# "भाई," -> "भाई").  Internal apostrophes stay ("he's" is one token).
+_EDGE_PUNCT = ".,!?;:…\"“”‘’'()[]{}<>|/\\-–—।॥*_~`#@"
 
 
 @dataclass
@@ -80,20 +103,28 @@ class Moment:
     clip: str = ""  # path of the cut clip file, once --cut has made it
 
 
+def _tokens(text: str) -> list[str]:
+    """Lowercased words, punctuation trimmed from the edges.
+
+    Whitespace tokens, not a ``\\w`` regex: Python's word characters split
+    Devanagari words at their vowel signs ("भाई" -> "भ", "ई"), which is
+    how Hindi captions used to score zero.
+    """
+    tokens = []
+    for raw in text.lower().replace("-", " ").split():
+        token = raw.strip(_EDGE_PUNCT)
+        if token:
+            tokens.append(token)
+    return tokens
+
+
 def _count_phrases(text: str, phrases: set[str]) -> int:
-    lowered = " " + text.lower() + " "
-    count = 0
-    for phrase in phrases:
-        if " " in phrase:
-            count += lowered.count(" " + phrase + " ")
-        else:
-            count += len(re.findall(r"\b" + re.escape(phrase) + r"\b", lowered))
-    return count
+    padded = " " + " ".join(_tokens(text)) + " "
+    return sum(padded.count(" " + phrase + " ") for phrase in phrases)
 
 
 def _count_words(text: str, words: set[str]) -> int:
-    found = set(_WORD_RE.findall(text.lower()))
-    return len(found & words)
+    return len(set(_tokens(text)) & words)
 
 
 def _window_text(segments: list[Segment], start: float, end: float) -> str:
@@ -105,8 +136,7 @@ def score_window(text: str) -> tuple[int, list[str], bool]:
     """Score one window's text.  Returns (score 0-100, reasons, spoiler_hint)."""
     if not text.strip():
         return 0, [], False
-    words = _WORD_RE.findall(text)
-    word_count = max(len(words), 1)
+    word_count = max(len(_tokens(text)), 1)
     reasons: list[str] = []
     raw = 0.0
 
@@ -132,7 +162,7 @@ def score_window(text: str) -> tuple[int, list[str], bool]:
     )
     if hinglish:
         raw += min(hinglish, 4) * 5
-        reasons.append("Hinglish reaction")
+        reasons.append("Hindi/Hinglish reaction")
 
     caps = len(_CAPS_RE.findall(text))
     caps_ratio = caps / word_count
@@ -171,12 +201,16 @@ def find_transcript_moments(
     top: int = 10,
     min_gap: float = DEFAULT_MIN_GAP,
     min_score: int = MIN_SCORE,
+    hide_spoilers: bool = False,
 ) -> list[Moment]:
     """Rank the best moments in a transcript.
 
     Windows are 30 seconds long, stepped every 10 seconds.  The best window
     wins; any other window within ``min_gap`` seconds of a kept moment is
     dropped, so the list is moments, not the same laugh five times.
+    Spoiler-flagged windows are dropped before the ``top`` cut when
+    ``hide_spoilers`` is set, so hiding them lets the next moment in
+    instead of just shortening the list.
     """
     if not segments:
         return []
@@ -187,7 +221,7 @@ def find_transcript_moments(
         end = start + WINDOW_SECONDS
         text = _window_text(segments, start, end)
         score, reasons, spoiler_hint = score_window(text)
-        if score >= min_score:
+        if score >= min_score and not (hide_spoilers and spoiler_hint):
             # The quote is the first captioned line inside the window.
             quote = next(
                 (seg.text for seg in segments if seg.start < end and seg.end > start),
