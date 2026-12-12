@@ -16,6 +16,7 @@ never crash on a bad line — they skip it, count it, and keep going.
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass
 
@@ -33,9 +34,11 @@ class ParseError(ValueError):
     """Raised when a file has no usable cues at all."""
 
 
-# 00:01:23,456 (SRT) or 00:01:23.456 (VTT)
+# 00:01:23,456 (SRT) / 00:01:23.456 (VTT), or the short WebVTT form
+# 01:23.456 with no hours — valid VTT, and what YouTube exports for
+# videos under an hour.  Hours are optional in both parsers.
 _TS_RE = re.compile(
-    r"(?P<h>\d+):(?P<m>\d{2}):(?P<s>\d{2})[,.](?P<ms>\d{3})"
+    r"(?:(?P<h>\d+):)?(?P<m>\d{2}):(?P<s>\d{2})[,.](?P<ms>\d{3})"
 )
 # Short paste timestamp: 1:23 (minutes:seconds) or 1:23:45 (hours:minutes:seconds).
 _PASTE_TS_RE = re.compile(
@@ -43,14 +46,31 @@ _PASTE_TS_RE = re.compile(
 )
 # Stage directions from auto-captions: [Music], [Applause], [Laughter] ...
 _BRACKET_RE = re.compile(r"\[[^\]]*\]")
+# Inline caption markup: WebVTT <c>/<c.class>/<v Speaker>/timestamp tags
+# and the <b>/<i>/<font> formatting SRT files carry.  Only known tag
+# names are stripped, so spoken text like "a < b" survives.
+_TAG_RE = re.compile(
+    r"</?(?:c|v|b|i|u|ruby|rt|font)(?:\.[^>\s]*)?(?:\s[^>]*)?>"
+    r"|<\d+:\d{2}:\d{2}\.\d{3}>|<\d{2}:\d{2}\.\d{3}>"
+)
 
 
-def _to_seconds(hours: str, minutes: str, seconds: str, millis: str = "0") -> float:
-    return int(hours) * 3600 + int(minutes) * 60 + int(seconds) + int(millis) / 1000
+def _to_seconds(
+    hours: str | None, minutes: str, seconds: str, millis: str = "0"
+) -> float:
+    return (
+        int(hours or 0) * 3600
+        + int(minutes) * 60
+        + int(seconds)
+        + int(millis) / 1000
+    )
 
 
 def _clean(text: str) -> str:
     """Strip caption noise; keep the spoken words (any language)."""
+    text = _TAG_RE.sub(" ", text)
+    # Unescape after tag-stripping, so "&lt;c&gt;" stays spoken text.
+    text = html.unescape(text)
     text = _BRACKET_RE.sub(" ", text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -71,8 +91,8 @@ def parse_srt(text: str) -> tuple[list[Segment], int]:
             continue
         timing = lines[timing_idx]
         match = re.match(
-            r"(?P<start>\d+:\d{2}:\d{2}[,.]\d{3})\s*-->\s*"
-            r"(?P<end>\d+:\d{2}:\d{2}[,.]\d{3})",
+            r"(?P<start>(?:\d+:)?\d{2}:\d{2}[,.]\d{3})\s*-->\s*"
+            r"(?P<end>(?:\d+:)?\d{2}:\d{2}[,.]\d{3})",
             timing,
         )
         if match is None:
