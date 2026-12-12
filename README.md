@@ -27,7 +27,7 @@ python -m vodmoments find stream.srt
 ```
 Top moments in stream.srt (3 found)
 
-1. 00:00:55 – 00:01:35  score 66  [lots of laughing; shocked reaction; Hinglish reaction]
+1. 00:00:55 – 00:01:35  score 66  [lots of laughing; shocked reaction; Hindi/Hinglish reaction]
    "wait wait wait did you see that guy"
 
 2. 00:03:15 – 00:03:55  score 60  [laughing; shocked reaction; chase / crash / cops; shouting (ALL CAPS)]
@@ -75,6 +75,7 @@ ffmpeg -ss 00:03:15 -to 00:03:55 -i stream.mp4 -c copy clip-000315.mp4
 |---|---|
 | `--top 15` | List 15 moments instead of 10 |
 | `--min-gap 30` | Allow moments 30 seconds apart instead of 60 |
+| `--min-score 15` | Only list moments scoring at least this (default 25; lower it for a quiet stream, raise it for only the strongest) |
 | `--format json` | Machine-readable output (for scripts) |
 | `--format csv` | A spreadsheet of moments |
 | `--out moments.txt` | Save the list to a file instead of printing it |
@@ -86,7 +87,7 @@ Exit codes: `0` moments found, `1` the stream was quiet (no moments), `2` the tr
 
 ## What the scores mean
 
-A moment scores 0–100 from plain signals a human would use: laughing (`haha`, `lol`, `lmao`), shock (`WASTED`, `oh my god`, `clip it`, `no no no`), game events (cops, chase, crash, wanted level), shouting in ALL CAPS, and Hinglish reactions (`arre`, `bhai`, `pagal`) — Indian creators' streams mix Hindi and English, and the scorer reads both. A window needs a real cluster of signals to count; one stray word never decides it. Audio spikes need three things at once: much louder than the stream's own recent level, a fast rise, and a spiky (not sustained) shape — so the radio doesn't count.
+A moment scores 0–100 from plain signals a human would use: laughing (`haha`, `lol`, `lmao`), shock (`WASTED`, `oh my god`, `clip it`, `no no no`), game events (cops, chase, crash, wanted level), shouting in ALL CAPS, and Hindi/Hinglish reactions (`arre`, `bhai`, `pagal` — and अरे, भाई, पागल, because YouTube's Hindi auto-captions are Devanagari script) — Indian creators' streams mix Hindi and English, and the scorer reads both, in either script. A window needs a real cluster of signals to count; one stray word never decides it. Audio spikes need three things at once: much louder than the stream's own recent level, a fast rise, and a spiky (not sustained) shape — so the radio doesn't count.
 
 Moments that mention story words (`ending`, `dies`, `betrayal`, `plot twist`) are flagged `possible story moment — check before posting`, so you don't accidentally clip a spoiler in launch week. They are never hidden unless you pass `--hide-spoilers`.
 
@@ -105,13 +106,13 @@ Moments that mention story words (`ending`, `dies`, `betrayal`, `plot twist`) ar
 | Price | Free, forever | Credits or subscription |
 | Account / upload | None — runs on your computer | Account + upload your video |
 | Silent gameplay (crash, no talking) | Found by the audio spike detector | Transcript-first tools miss or refuse it |
-| Hinglish streams | Scored in English + Roman-script Hinglish | Varies |
+| Hindi / Hinglish streams | Scored in English + Roman Hinglish + Devanagari Hindi | Varies |
 | Output | Timestamps + reasons + real clip files (`--cut`) | Vertical clips, in their editor |
 
 ## For developers
 
 ```bash
-python -m unittest discover -s tests   # 58 tests, all green
+python -m unittest discover -s tests   # 68 tests, all green
 ```
 
 - `vodmoments/parse.py` — `.srt`, `.vtt` and pasted-transcript parsers (bad lines skipped, never fatal)
