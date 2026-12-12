@@ -51,6 +51,35 @@ class TestCli(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("1 found", out)
 
+    def test_min_score_filters_and_validates(self):
+        code, _, err = self._run(["find", DEMO, "--min-score", "101"])
+        self.assertEqual(code, 2)
+        self.assertIn("--min-score", err)
+        code, _, err = self._run(["find", DEMO, "--min-score", "99"])
+        self.assertEqual(code, 1)
+        self.assertIn("--min-score", err)  # quiet hint names the real lever
+
+    def test_hide_spoilers_still_fills_top(self):
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".srt", delete=False, encoding="utf-8"
+        ) as tmp:
+            tmp.write(
+                "1\n00:01:05,000 --> 00:01:11,000\n"
+                "hahaha oh my god the ending twist she dies clip it lol\n\n"
+                "2\n00:03:20,000 --> 00:03:26,000\n"
+                "WASTED no no no the cops got me oh my god\n"
+            )
+            path = tmp.name
+        try:
+            code, out, _ = self._run(
+                ["find", path, "--top", "1", "--hide-spoilers"]
+            )
+        finally:
+            os.unlink(path)
+        self.assertEqual(code, 0)
+        self.assertIn("1 found", out)
+        self.assertNotIn("ending", out)
+
     def test_quiet_transcript_exits_1(self):
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".srt", delete=False) as tmp:
