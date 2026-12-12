@@ -32,7 +32,7 @@ import tempfile
 import wave
 from dataclasses import dataclass
 
-from .score import Moment
+from .score import MIN_SCORE, Moment
 
 SAMPLE_RATE = 16000
 CHUNK_SECONDS = 0.5
@@ -142,8 +142,14 @@ def find_audio_moments(
     media_path: str,
     top: int = 10,
     min_gap: float = 60.0,
+    min_score: int = MIN_SCORE,
 ) -> tuple[list[Moment], float]:
-    """Rank loud-spike moments in a media file.  Returns (moments, duration)."""
+    """Rank loud-spike moments in a media file.  Returns (moments, duration).
+
+    Moments scoring below ``min_score`` are dropped before the ``top``
+    cut, same as transcript moments.  (Spike strength starts around 50,
+    so the default floor changes nothing; a raised floor does.)
+    """
     wav_path = extract_wav(media_path)
     try:
         chunks, duration = read_chunks(wav_path)
@@ -213,6 +219,7 @@ def find_audio_moments(
                 source="audio",
             )
         )
+    moments = [m for m in moments if m.score >= min_score]
     moments.sort(key=lambda m: (-m.score, m.start))
     kept: list[Moment] = []
     for cand in moments:
