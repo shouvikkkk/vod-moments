@@ -57,6 +57,33 @@ class TestVtt(unittest.TestCase):
         self.assertEqual(skipped, 0)
 
 
+class TestVttShortAndTags(unittest.TestCase):
+    def test_mm_ss_timestamps_without_hours(self):
+        # Valid WebVTT: hours are optional. YouTube exports short videos
+        # this way; every cue used to be skipped.
+        segments, skipped = parse_vtt(
+            "WEBVTT\n\n00:01.000 --> 00:04.000\nhello chat\n\n"
+            "01:05.500 --> 01:08.000\nhahaha that was funny\n"
+        )
+        self.assertEqual(skipped, 0)
+        self.assertEqual([seg.start for seg in segments], [1.0, 65.5])
+        self.assertEqual(segments[1].end, 68.0)
+
+    def test_inline_tags_and_entities_stripped(self):
+        segments, _ = parse_vtt(
+            "WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n"
+            "<v Rohit><c>arre bhai</c> &amp; <00:00:02.000>kya hua</v>\n"
+        )
+        self.assertEqual(segments[0].text, "arre bhai & kya hua")
+
+    def test_srt_formatting_tags_stripped(self):
+        segments, _ = parse_srt(
+            "1\n00:00:01,000 --> 00:00:04,000\n"
+            "<b>hahaha</b> <font color=\"#fff\">that was funny</font>\n"
+        )
+        self.assertEqual(segments[0].text, "hahaha that was funny")
+
+
 class TestPaste(unittest.TestCase):
     def test_basic(self):
         segments, skipped = parse_paste(PASTE_SAMPLE)
