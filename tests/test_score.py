@@ -39,7 +39,7 @@ class TestScoreWindow(unittest.TestCase):
             "arre yaar bhai hahaha pagal hai ye aadmi"
         )
         self.assertGreaterEqual(score, 25)
-        self.assertIn("Hinglish reaction", reasons)
+        self.assertIn("Hindi/Hinglish reaction", reasons)
 
     def test_caps_shouting_counts(self):
         score, reasons, _ = score_window(
@@ -54,6 +54,33 @@ class TestScoreWindow(unittest.TestCase):
         )
         self.assertTrue(spoiler)
         self.assertIn("possible story moment — check before posting", reasons)
+
+    def test_devanagari_hindi_reaction_counts(self):
+        # YouTube Hindi auto-captions are Devanagari, not Roman Hinglish;
+        # this window used to score 0.
+        score, reasons, _ = score_window(
+            "अरे भाई क्या हुआ हाहाहा पागल है क्या पुलिस आ गई गाड़ी ठोक दी"
+        )
+        self.assertGreaterEqual(score, 25)
+        self.assertIn("laughing", reasons)
+        self.assertIn("Hindi/Hinglish reaction", reasons)
+
+    def test_devanagari_quiet_scores_zero(self):
+        score, reasons, spoiler = score_window(
+            "हम धीरे धीरे गाड़ी चला रहे हैं मौसम अच्छा है"
+        )
+        self.assertEqual(score, 0)
+        self.assertEqual(reasons, [])
+        self.assertFalse(spoiler)
+
+    def test_devanagari_spoiler_hint_flagged(self):
+        _, _, spoiler = score_window("हाहाहा आखिरी मिशन में धोखा मिलता है")
+        self.assertTrue(spoiler)
+
+    def test_punctuation_attached_words_count(self):
+        score, reasons, _ = score_window("hahaha!!! bhai, pagal! clip it!")
+        self.assertGreaterEqual(score, 25)
+        self.assertIn("laughing", reasons)
 
     def test_single_word_never_decides(self):
         score, _, _ = score_window("the chase was long and the cops were far away")
@@ -110,6 +137,18 @@ class TestFindMoments(unittest.TestCase):
             (130, "checking the map"),
         )
         self.assertEqual(find_transcript_moments(segments), [])
+
+    def test_hide_spoilers_before_top_limit(self):
+        # The spoiler moment is the strongest; hiding it must let the
+        # next moment into a top-1 list, not leave the list empty.
+        segments = _segs(
+            (65, "hahaha oh my god the ending twist she dies clip it lol"),
+            (200, "WASTED no no no the cops got me oh my god"),
+        )
+        moments = find_transcript_moments(segments, top=1, hide_spoilers=True)
+        self.assertEqual(len(moments), 1)
+        self.assertFalse(moments[0].spoiler_hint)
+        self.assertTrue(160 <= moments[0].start <= 210)
 
     def test_empty_segments(self):
         self.assertEqual(find_transcript_moments([]), [])
